@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get Stuff Done</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:#14213d;font:16px/1.5 system-ui,sans-serif}
+h1,h2,h3,p{margin:0}h1{font-size:34px;line-height:1.1}h2{font-size:22px}h3{font-size:17px}
+input,textarea,select,button{font:inherit;color:inherit}
+header{background:#14213d;color:#fff;padding:12px 20px}
+.bar,main{max-width:1200px;margin:0 auto}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px}
+.bar b{font-size:20px}
+nav{display:flex;flex-wrap:wrap;gap:2px}
+nav button{min-height:44px;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#fff;font-weight:600;cursor:pointer}
+nav button[aria-current]{background:#ffdf3d;color:#14213d}
+main{padding:24px 20px 48px;display:flex;flex-direction:column;gap:24px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cols{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:20px;flex:1 1 320px}
+.f{width:100%;min-height:44px;padding:9px 12px;border:1px solid #8a93a6;border-radius:8px;background:#fff}
+textarea.f{min-height:88px;resize:vertical}
+.l{flex:1 1 200px;width:100%;min-height:44px;padding:6px 2px;border:0;border-bottom:1px solid #b9c0cd;background:transparent}
+.b{min-height:44px;padding:9px 16px;border:1px solid #14213d;border-radius:8px;background:#fff;font-weight:600;cursor:pointer}
+.p{background:#14213d;color:#fff}
+.q{border-color:transparent;background:transparent;text-decoration:underline;padding-inline:8px}
+.c{width:26px;height:26px;margin:9px;flex:none;accent-color:#14213d}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:4px 0;border-bottom:1px solid #cfd5df}
+.sun{background:#ffdf3d;border-radius:16px;padding:22px}
+.sky{background:#e3eaff;border-radius:16px;padding:16px 20px}
+.muted{color:#4c5870}
+.done{text-decoration:line-through;color:#4c5870}
+.ev{padding:4px 8px;border-radius:6px;background:#1f45c4;color:#fff;font-size:14px}
+.due{background:#ffdf3d;color:#14213d}
+.big{font-size:19px;font-weight:600}
+input[type=range]{width:100%;min-height:44px;accent-color:#1f45c4}
+:focus-visible{outline:3px solid #2f5bea;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><div class="bar"><b>Get Stuff Done</b><nav aria-label="Pages"></nav></div></header>
+<main></main>
+<script>
+'use strict';
+const KEY='gsd-v1', TABS=['Today','Week','Projects','Goals','Routines','Notes'];
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const date=s=>new Date(s+'T12:00:00');
+const add=(s,n)=>{const d=date(s);d.setDate(d.getDate()+n);return iso(d)};
+const monday=s=>add(s,-((date(s).getDay()+6)%7));
+const fmt=(s,o={weekday:'long',month:'long',day:'numeric'})=>date(s).toLocaleDateString('en-US',o);
+const clockText=t=>{const[h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' am':' pm')};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const three=()=>['','',''];
+const fresh=()=>({tasks:[],days:{},weeks:{},goals:[],notes:[],mins:25,
+ projects:[{name:'',done:'',due:'',goal:'',risk:'',steps:[{text:'',due:'',on:false}]}],
+ routines:[['Morning',[['Stretch',10],['Breakfast',20],['Choose three priorities',5]]],['Afternoon and evening',[['Check the afternoon plan',5],['Walk',20],['Tidy desk',5]]],['Wind-down',[["Write tomorrow's list",5],['Put phone away',1],['Read',20]]],['Whole person health',[['Exercise',30],['Call a friend',15],['Time outside',20]]]].map(r=>({name:r[0],items:r[1].map(a=>({text:a[0],min:a[1]}))})),
+ reminders:[{name:'Morning plan',on:false,time:'07:00'},{name:'Afternoon plan',on:false,time:'15:00'},{name:'Wind-down',on:false,time:'21:00'}]});
+const TIPS={
+Today:[["Decide when and where you'll start your top task.",'Specific plans help people follow through.'],['Write your next step before you switch tasks.','A plan for coming back makes it easier to focus on the next thing.'],['Plan for one likely interruption.','Prioritized lists help less on busy days unless you plan for disruptions.']],
+Week:[['Pick one thing to change next week.','Reviewing what worked is linked to better performance.'],['Choose goals and name what might block them.','A short plan can cut down on unfinished tasks.']],
+Projects:[['Plan backward from the finish.','It can give a more realistic sense of when you will finish.'],['Leave some room before the deadline.','People tend to expect to finish sooner than they do.']],
+Goals:[["Write down how far you got, even if it's not far.",'Recording progress makes people more likely to reach goals.'],['Pick a goal that stretches you.','Difficult goals tend to work better than easy ones.']],
+Routines:[['Missed a day? Pick it up again today.','Habits often take two months or more to form.'],["Spend five minutes writing tomorrow's list.",'It may help you fall asleep faster.']],
+Notes:[["Tie a task to something you'll notice, like your coffee cup.",'A distinctive cue can work better than a written reminder.']]};
+
+let memoryOnly=false, S=fresh();
+try{const raw=localStorage.getItem(KEY);if(raw)S=Object.assign(fresh(),JSON.parse(raw))}catch(e){memoryOnly=true}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));memoryOnly=false}catch(e){memoryOnly=true}};
+const ui={tab:'Today',step:0,pending:null,proj:0,tip:0,full:''};
+const timer={left:S.mins*60,running:false,end:0};
+
+function day(k){
+ if(!S.days[k]){
+  const prev=Object.keys(S.days).filter(d=>d<k).sort().pop();
+  const big=three().map(()=>({text:'',done:false}));
+  if(prev)S.days[prev].big.filter(b=>b.text&&!b.done).forEach((b,i)=>big[i]={text:b.text,done:false});
+  S.days[k]={big,checks:{},start:'',where:'',ifthen:'',events:[]};
+ }
+ return S.days[k];
+}
+function week(k){
+ if(!S.weeks[k]){
+  const prev=Object.keys(S.weeks).filter(w=>w<k).sort().pop(), p=prev&&S.weeks[prev];
+  S.weeks[k]={wins:'',worked:'',change:'',obstacle:'',three:three(),pct:[0,0,0],health:p?[...p.health]:three(),habits:p?[...p.habits]:three(),focus:{},planned:false};
+ }
+ return S.weeks[k];
+}
+
+let H=[];
+const h=fn=>{H.push(fn);return `data-h="${H.length-1}"`};
+const btn=(label,fn,cls='',extra='')=>`<button type="button" class="b ${cls}" ${h(fn)} ${extra}>${esc(label)}</button>`;
+const field=(obj,key,attrs='',cls='f')=>`<input class="${cls}" value="${esc(obj[key])}" ${attrs} ${h(v=>obj[key]=v)}>`;
+const area=(obj,key,attrs='')=>`<textarea class="f" ${attrs} ${h(v=>obj[key]=v)}>${esc(obj[key])}</textarea>`;
+const check=(on,label,fn)=>`<input class="c" type="checkbox" ${on?'checked':''} aria-label="${esc(label)}" ${h(fn)}>`;
+const range=(val,label,fn)=>`<input type="range" min="0" max="100" step="5" value="${Number(val)||0}" aria-label="${esc(label)}" ${h(v=>fn(Number(v)))}>`;
+
+function today(){
+ const t=iso(new Date()), d=day(t), checks=['Morning routine','Goal review','Afternoon plan','Wind-down'];
+ const swap=(i,n)=>{const old=d.big[i];d.big[i]={text:S.tasks[n].text,done:false};S.tasks.splice(n,1);if(old.text)S.tasks.push({text:old.text,status:old.done?'Done':'To do'});ui.pending=null};
+ const items=d.events.map((e,i)=>({...e,i})).concat(d.start?[{from:d.start,title:d.big[0].text||'Top priority',top:true}]:[]).sort((a,b)=>a.from.localeCompare(b.from));
+ const draft={text:''}, ev={from:'',title:''};
+ return `<div class="row" style="justify-content:space-between"><h1>${esc(fmt(t))}</h1><div class="row">${checks.map(c=>`<label class="row" style="gap:0">${check(d.checks[c],c,v=>d.checks[c]=v)}${c}</label>`).join('')}</div></div>
+<div class="cols"><div class="col" style="flex-grow:3">
+<section class="sun"><h2>Three priorities</h2>
+${d.big.map((b,i)=>`<div class="line" style="border-color:#14213d">${check(b.done,'Done: priority '+(i+1),v=>b.done=v)}${field(b,'text',`aria-label="Priority ${i+1}" placeholder="Choose a priority"`,'l big'+(b.done?' done':''))}${i&&b.text&&!b.done?btn('Make top',()=>{d.big.splice(i,1);d.big.unshift(b)},'q'):''}</div>`).join('')}
+<h3 style="margin-top:18px">Plan your top priority</h3>
+<div class="row"><label style="flex:1 1 130px">I'll start at<input class="f" type="time" value="${esc(d.start)}" ${h(v=>d.start=v)}></label><label style="flex:2 1 180px">Where${field(d,'where')}</label></div>
+<label>If something interrupts me, I'll${field(d,'ifthen')}</label></section>
+<section><h2>Other tasks</h2>
+${S.tasks.map((k,i)=>`<div class="line">${field(k,'text',`aria-label="Task ${i+1}"`,'l'+(['Done','Delete'].includes(k.status)?' done':''))}<select class="f" style="width:130px" aria-label="Status" ${h(v=>k.status=v)}>${['To do','Done','Delegate','Defer','Waiting','Important','Question','Delete'].map(s=>`<option ${s===k.status?'selected':''}>${s}</option>`).join('')}</select>${btn('Prioritize',()=>{const e=d.big.findIndex(b=>!b.text);e>=0?swap(e,i):ui.pending=i},'q')}${k.status==='Delete'?btn('Remove',()=>S.tasks.splice(i,1),'q'):''}</div>`).join('')}
+${ui.pending!==null&&S.tasks[ui.pending]?`<div class="sky"><p><strong>Three is plenty.</strong> Which priority can wait to make room for "${esc(S.tasks[ui.pending].text)}"?</p><div class="row">${d.big.map((b,i)=>btn(b.text,()=>swap(i,ui.pending))).join('')}${btn('Keep my three',()=>ui.pending=null,'q')}</div></div>`:''}
+<form class="row" style="margin-top:12px;flex-wrap:nowrap" ${h(()=>{if(draft.text.trim())S.tasks.push({text:draft.text.trim(),status:'To do'})})}>${field(draft,'text','aria-label="New task" placeholder="Add a task"')}<button class="b">Add</button></form></section>
+<section style="border:1px solid #14213d;border-radius:16px;padding:18px 20px" class="row"><div style="flex:1 1 150px"><h2>Focus timer</h2><p class="muted">${timer.left?'Any length that suits you':'Time is up. Take a break if you need one.'}</p></div>
+<div id="clock" style="font-size:44px;font-weight:800;font-variant-numeric:tabular-nums">${clock()}</div>
+<label>Minutes <input class="f" style="width:80px" type="number" min="1" max="180" value="${Number(S.mins)}" data-r ${h(v=>{S.mins=Math.min(180,Math.max(1,Number(v)||25));timer.left=S.mins*60;timer.running=false})}></label>
+${btn(timer.running?'Pause':'Start',()=>{if(timer.running){timer.running=false}else{timer.left=timer.left||S.mins*60;timer.running=true;timer.end=Date.now()+timer.left*1000}},'p')}${btn('Reset',()=>{timer.running=false;timer.left=S.mins*60},'q')}</section>
+</div>
+<section class="col" style="flex-grow:2;gap:8px"><h2>Schedule</h2>
+${items.length?items.map(e=>`<div class="line"><div class="ev ${e.top?'due':''}" style="flex:1">${esc(clockText(e.from))} &nbsp;${esc(e.title)}</div>${e.top?'':btn('Remove',()=>d.events.splice(e.i,1),'q')}</div>`).join(''):'<p class="muted">Nothing scheduled yet.</p>'}
+<form class="row" ${h(()=>{if(ev.from&&ev.title.trim())d.events.push({from:ev.from,title:ev.title.trim()})})}><input class="f" style="width:140px" type="time" required aria-label="Time" ${h(v=>ev.from=v)}>${field(ev,'title','required aria-label="Appointment" placeholder="Appointment" style="flex:1 1 140px;width:auto"')}<button class="b">Add</button></form>
+<p class="muted">Google Calendar isn't connected. Add appointments here.</p></section></div>`;
+}
+
+function weekPage(){
+ const t=iso(new Date()), m=monday(t), w=week(m), last=S.weeks[add(m,-7)], names=['Look back','Choose what matters','Look at the week ahead'];
+ const lines=(arr,label,hint,cls='l')=>arr.map((x,i)=>field(arr,i,`aria-label="${label} ${i+1}" placeholder="${hint}"`,cls)).join('');
+ let body;
+ if(ui.step===0){
+  const rows=last?last.three.map((x,i)=>x?`<label>${esc(x)} <strong>${Number(last.pct[i])}%</strong>${range(last.pct[i],x,v=>last.pct[i]=v)}</label>`:'').join(''):'';
+  body=`<div class="cols"><div class="col"><label><strong>What were your 3 to 5 biggest wins?</strong>${area(w,'wins')}</label><label><strong>What worked? What didn't? Why?</strong>${area(w,'worked')}</label><label><strong>What one thing will you continue or change?</strong>${field(w,'change')}</label></div>
+<div class="col"><h2>How far did you get on last week's three?</h2>${rows||'<p class="muted">Your goals from this week will show here next week.</p>'}</div></div>`;
+ }else if(ui.step===1){
+  body=`<section class="sun"><h2>Three goals for this week</h2>${lines(w.three,'Weekly goal','Choose a goal','l big')}</section><div class="cols"><section class="col"><h2>Personal health</h2>${lines(w.health,'Health','One way to look after yourself')}</section><section class="col"><h2>Daily habits</h2>${lines(w.habits,'Habit','A habit to build')}</section></div>`;
+ }else{
+  body=`<div class="row" style="align-items:stretch">${[0,1,2,3,4,5,6].map(n=>{const k=add(m,n),d=S.days[k];w.focus[k]=w.focus[k]||'';
+   const due=S.projects.flatMap(p=>p.steps.filter(s=>!s.on&&s.text&&s.due===k));
+   return `<section style="flex:1 1 150px;min-height:180px;padding:12px;border:1px solid #b9c0cd;border-radius:12px;display:flex;flex-direction:column;gap:6px"><h3>${esc(fmt(k,{weekday:'short',day:'numeric'}))}</h3>${(d?d.events:[]).map(e=>`<div class="ev">${esc(clockText(e.from)+' '+e.title)}</div>`).join('')}${due.map(s=>`<div class="ev due">Due: ${esc(s.text)}</div>`).join('')}${field(w.focus,k,'aria-label="Main focus" placeholder="Main focus" style="margin-top:auto;flex:0 0 auto"','l')}</section>`}).join('')}</div>
+<label><strong>What might get in the way, and what will you do about it?</strong>${area(w,'obstacle')}</label>`;
+ }
+ return `<div><h1>Plan your week</h1><p class="muted">${esc(fmt(m,{month:'long',day:'numeric'}))} to ${esc(fmt(add(m,6),{month:'long',day:'numeric'}))}</p></div>
+<div class="row">${names.map((n,i)=>btn(n,()=>ui.step=i,i===ui.step?'p':'')).join('')}</div>${body}
+<div class="row">${btn(ui.step===2?'Finish planning':'Next: '+names[ui.step+1].toLowerCase(),()=>ui.step===2?w.planned=true:ui.step++,'p')}${w.planned?'<strong>Your week is planned.</strong>':''}</div>`;
+}
+
+function projects(){
+ if(ui.proj>=S.projects.length)ui.proj=0;
+ const p=S.projects[ui.proj], t=iso(new Date());
+ const tabs=`<h1>Project planner</h1><div class="row">${S.projects.map((x,i)=>btn(x.name||'Untitled project',()=>ui.proj=i,i===ui.proj?'p':'')).join('')}${btn('New project',()=>{S.projects.push(fresh().projects[0]);ui.proj=S.projects.length-1},'q')}</div>`;
+ if(!p)return tabs;
+ const next=p.steps.find(s=>!s.on&&s.text), d=day(t);
+ const added=next&&(d.big.some(b=>b.text===next.text)||S.tasks.some(k=>k.text===next.text));
+ const lastDue=p.steps.map(s=>s.due).filter(Boolean).sort().pop();
+ const slack=p.due&&lastDue?Math.round((date(p.due)-date(lastDue))/864e5):null;
+ const days=n=>n+(n===1?' day':' days');
+ return tabs+`<div class="cols"><section class="col"><label><strong>Project</strong>${field(p,'name','placeholder="Name your project" data-r')}</label><label><strong>What does finished look like?</strong>${area(p,'done')}</label>
+<div class="row"><label style="flex:1 1 150px"><strong>Deadline</strong><input class="f" type="date" value="${esc(p.due)}" ${h(v=>p.due=v)}></label><label style="flex:1 1 150px"><strong>Goal it supports</strong><select class="f" ${h(v=>p.goal=v)}><option value="">None</option>${S.goals.map(g=>`<option ${g.text===p.goal?'selected':''}>${esc(g.text)}</option>`).join('')}</select></label></div>
+<label><strong>What might get in the way, and what will you do?</strong>${area(p,'risk','placeholder="If this happens, I\'ll..."')}</label>${btn('Delete this project',()=>{if(confirm('Delete this project and its steps?'))S.projects.splice(ui.proj,1)},'q')}</section>
+<div class="col" style="flex-grow:2">${next?`<section class="sun row"><div style="flex:1 1 220px"><h3>Next step</h3><p class="big">${esc(next.text)}</p><p>${next.due?'Due '+esc(fmt(next.due)):'No date yet'}</p></div>${btn(added?'On your Today page':'Add to Today',()=>{const e=d.big.findIndex(b=>!b.text);e>=0?d.big[e]={text:next.text,done:false}:S.tasks.push({text:next.text,status:'To do'})},'p',added?'disabled':'')}</section>`:''}
+<section><h2>Steps</h2><p class="muted">Start from the finish. What has to happen just before it, and before that?</p>
+${p.steps.map((s,i)=>`<div class="line">${check(s.on,'Done: step '+(i+1),v=>s.on=v)}${field(s,'text',`aria-label="Step ${i+1}" placeholder="What has to happen?"`,'l'+(s.on?' done':''))}<input class="f" style="width:160px" type="date" aria-label="Step date" value="${esc(s.due)}" ${h(v=>s.due=v)}>${btn('Remove',()=>p.steps.splice(i,1),'q')}${!s.on&&s.due&&p.due&&s.due>p.due?'<strong style="color:#a3260f">This is after the deadline.</strong>':''}</div>`).join('')}
+<div class="row" style="margin:12px 0">${btn('Add an earlier step',()=>{let i=p.steps.findIndex(s=>!s.on);p.steps.splice(i<0?p.steps.length:i,0,{text:'',due:'',on:false})})}${btn('Sort by date',()=>p.steps.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')),'q')}</div>
+<p class="sky"><strong>${slack===null?'Add dates to see your spare time.':slack<0?'Your last step ends '+days(-slack)+' late.':slack===0?'No spare time.':days(slack)+' to spare.'}</strong></p></section></div></div>`;
+}
+
+function goals(){
+ const draft={text:''};
+ return `<div><h1>Goals this quarter</h1><p class="muted">Update your progress at each weekly review.</p></div><div>${S.goals.map((g,i)=>`<section class="cols" style="padding:16px 0;border-top:1px solid #14213d"><div class="col" style="gap:4px">${field(g,'text','aria-label="Goal" data-r','l big')}<label class="row">Next step ${field(g,'next','style="flex:1"','l')}</label></div><div class="col" style="gap:0"><strong style="font-size:28px">${Number(g.pct)}%</strong>${range(g.pct,'Progress',v=>g.pct=v)}${btn('Remove',()=>{if(confirm('Remove this goal?'))S.goals.splice(i,1)},'q')}</div></section>`).join('')}</div>
+<form class="row" style="max-width:620px;flex-wrap:nowrap" ${h(()=>{if(draft.text.trim())S.goals.push({text:draft.text.trim(),next:'',pct:0})})}>${field(draft,'text','aria-label="New goal" placeholder="Add a goal that stretches you"')}<button class="b">Add</button></form>`;
+}
+
+function routines(){
+ return `<h1>Routines and reminders</h1><div class="cols">${S.routines.map(r=>`<section class="col" style="flex-basis:240px;gap:4px"><div class="row" style="justify-content:space-between;border-bottom:2px solid #14213d"><h2>${esc(r.name)}</h2><strong>${r.items.reduce((a,x)=>a+(Number(x.min)||0),0)} min</strong></div>${r.items.map((a,i)=>`<div class="row" style="flex-wrap:nowrap;gap:6px">${field(a,'text','aria-label="Activity" placeholder="Activity"','l')}<input class="l" style="flex:0 0 56px" type="number" min="0" aria-label="Minutes" data-r value="${esc(a.min)}" ${h(v=>a.min=v)}>${btn('×',()=>r.items.splice(i,1),'q','aria-label="Remove activity"')}</div>`).join('')}${btn('Add activity',()=>r.items.push({text:'',min:5}),'q')}</section>`).join('')}</div>
+<section class="sky"><h2>Reminders</h2><p>These appear only while this page is open.</p><div class="row">${S.reminders.map(r=>`<div class="row" style="flex:1 1 260px;flex-wrap:nowrap"><label class="row" style="flex:1;gap:0">${check(r.on,r.name,v=>{r.on=v;if(v&&window.Notification&&Notification.permission==='default')Notification.requestPermission()})}${esc(r.name)}</label><input class="f" style="width:140px" type="time" aria-label="${esc(r.name)} time" value="${esc(r.time)}" ${h(v=>r.time=v)}></div>`).join('')}</div></section>`;
+}
+
+function notes(){
+ const draft={text:''};
+ return `<h1>Notes</h1><div class="cols"><form class="col" ${h(()=>{if(draft.text.trim())S.notes.unshift({date:iso(new Date()),text:draft.text.trim()})})}><label><strong>New note</strong>${area(draft,'text','style="min-height:220px"')}</label><button class="b p" style="align-self:flex-start">Save note</button></form>
+<div class="col">${S.notes.map((n,i)=>`<article class="line" style="display:block"><h3>${esc(fmt(n.date))}</h3><p style="white-space:pre-wrap">${esc(n.text)}</p>${btn('Remove',()=>{if(confirm('Remove this note?'))S.notes.splice(i,1)},'q')}</article>`).join('')}</div></div>`;
+}
+
+function exportData(){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
+ a.download='get-stuff-done-backup-'+iso(new Date())+'.json';a.click();
+}
+function importData(){
+ const i=document.createElement('input');i.type='file';i.accept='.json';
+ i.onchange=()=>i.files[0].text().then(text=>{
+  const x=JSON.parse(text);
+  if(!x||!Array.isArray(x.tasks)||!x.days||!x.weeks)throw 0;
+  if(confirm('Replace what is in this browser with the backup?')){S=Object.assign(fresh(),x);save();render()}
+ }).catch(()=>alert("That file isn't a Get Stuff Done backup."));
+ i.click();
+}
+
+function render(){
+ const active=document.activeElement&&document.activeElement.dataset.h;
+ H=[];
+ document.querySelector('nav').innerHTML=TABS.map(n=>`<button type="button" ${n===ui.tab?'aria-current="page"':''} ${h(()=>{ui.tab=n;ui.tip=0;ui.pending=null})}>${n}</button>`).join('');
+ const page={Today:today,Week:weekPage,Projects:projects,Goals:goals,Routines:routines,Notes:notes}[ui.tab]();
+ const tip=TIPS[ui.tab][ui.tip%TIPS[ui.tab].length];
+ document.querySelector('main').innerHTML=(ui.full?`<div class="sky row" role="alert"><strong style="flex:1">Reminder: ${esc(ui.full)}</strong>${btn('Dismiss',()=>ui.full='')}</div>`:'')+
+  (memoryOnly?'<p class="sky"><strong>This browser is not saving your entries.</strong> Download a backup before closing.</p>':'')+page+
+  `<aside class="row" style="background:#14213d;color:#fff;border-radius:16px;padding:16px 20px"><div style="flex:1 1 280px"><p class="big">${esc(tip[0])}</p><p>${esc(tip[1])}</p></div>${btn('Another tip',()=>ui.tip++)}</aside>
+<div class="row muted"><span style="flex:1 1 260px">Saved in this browser only. Back it up now and then.</span>${btn('Download backup',exportData,'q')}${btn('Restore backup',importData,'q')}</div>`;
+ save();
+ if(active!==undefined){const el=document.querySelector(`[data-h="${active}"]`);if(el&&el.tagName!=='BUTTON')el.focus()}
+}
+
+// Re-render waits until a click in progress has landed
+let down=false,pending=false;
+const later=()=>{if(down){pending=true;return}setTimeout(render)};
+addEventListener('pointerdown',()=>down=true,true);
+addEventListener('pointerup',()=>{down=false;setTimeout(()=>{if(pending){pending=false;render()}})},true);
+const target=e=>e.target.closest('[data-h]');
+addEventListener('click',e=>{const el=target(e);if(el&&el.tagName==='BUTTON'){H[el.dataset.h]();render()}});
+addEventListener('submit',e=>{e.preventDefault();H[e.target.dataset.h]();render()});
+const isText=el=>el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&el.type==='text');
+addEventListener('input',e=>{const el=target(e);if(el&&isText(el)){H[el.dataset.h](el.value);save()}});
+addEventListener('change',e=>{const el=target(e);if(!el)return;
+ if(!isText(el))H[el.dataset.h](el.type==='checkbox'?el.checked:el.value);
+ save();if(el.closest('form')&&el.tagName!=='SELECT')return;later();});
+
+const clock=()=>Math.floor(timer.left/60)+':'+String(timer.left%60).padStart(2,'0');
+const fired={};
+let shownDay=iso(new Date());
+setInterval(()=>{
+ const now=new Date(),t=iso(now),hm=now.toTimeString().slice(0,5);
+ if(timer.running){timer.left=Math.max(0,Math.round((timer.end-Date.now())/1000));const c=document.getElementById('clock');if(c)c.textContent=clock();if(!timer.left){timer.running=false;render()}}
+ S.reminders.forEach(r=>{const k=t+r.name+r.time;if(r.on&&r.time===hm&&!fired[k]){fired[k]=1;ui.full=r.name;if(window.Notification&&Notification.permission==='granted')new Notification('Get Stuff Done',{body:r.name});render()}});
+ if(t!==shownDay){shownDay=t;render()}
+},500);
+render();
+</script>
+</body>
+</html>
